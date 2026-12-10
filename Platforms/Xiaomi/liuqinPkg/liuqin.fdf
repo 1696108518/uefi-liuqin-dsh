@@ -84,9 +84,12 @@ READ_LOCK_STATUS   = TRUE
   !include Include/RAW.inc
 
   # UniXNU application, firmware boot registrar and XNU loader.
-  INF UniXNUPkg/Application/UniXNU/UniXNU.inf
-  INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
-  INF DarwinBootPkg/Driver/DarwinBoot.inf
+  # diag: last-candidates bisect
+  #INF UniXNUPkg/Application/UniXNU/UniXNU.inf
+  # diag: last-candidates bisect
+  #INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+  # diag: last-candidates bisect
+  #INF DarwinBootPkg/Driver/DarwinBoot.inf
 !if $(LIUQIN_INITRD_DISK_ENABLED) == 1
   INF pongPkg/Drivers/PongBootMemoryDxe/PongBootMemoryDxe.inf
 !endif
@@ -106,7 +109,8 @@ READ_LOCK_STATUS   = TRUE
   #INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
 
   # IORT DT
-  INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
+  # diag: last-candidates bisect
+  #INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
 
   # Device Tree
 
