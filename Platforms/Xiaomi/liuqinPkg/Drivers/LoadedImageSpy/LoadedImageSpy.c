@@ -8,7 +8,7 @@
 
       adb shell su -c 'dd if=/dev/block/by-name/xbl_sc_logs bs=4096 count=8 | strings'
 
-  Every 100 ms it notes newly loaded images (base / size / FV path) and rewrites the same
+  Every 50 ms it notes newly loaded images (base / size / FV path) and rewrites the same
   32 KiB. The target must be a writable logical partition (never a whole LUN), matched by
   size: 572887040 = xbl_sc_logs, then 33554432 / 67108864 / 314572800. A target whose
   WriteBlocks fails is blacklisted so the next candidate is tried.
@@ -361,7 +361,7 @@ OnTimer (
     }
   }
 
-  if (mConsoleSeen && !mReported && (mTick >= mConsoleTick + 5)) {
+  if (mConsoleSeen && !mReported && (mTick >= mConsoleTick + 2)) {
     mReported = TRUE;
     DumpList ();
     CpuDeadLoop ();
@@ -411,7 +411,7 @@ LoadedImageSpyEntry (
     return EFI_SUCCESS;
   }
 
-  gBS->SetTimer (mTimer, TimerPeriodic, 100 * 1000 * 10);
+  gBS->SetTimer (mTimer, TimerPeriodic, 50 * 1000 * 10);
 
   DEBUG ((DEBUG_ERROR, "SPY: armed\n"));
   return EFI_SUCCESS;
