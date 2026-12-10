@@ -45,7 +45,7 @@ on:
         default: "DEBUG"
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   CI_BUILD: true
@@ -125,6 +125,33 @@ jobs:
           ( cd "$out" && 7z a -t7z -mx=9 -mhe=on "-p${ARTIFACT_PASSWORD}" "${RUNNER_TEMP}/upload/liuqin-uefi.7z" . > /dev/null )
           7z t "-p${ARTIFACT_PASSWORD}" "${RUNNER_TEMP}/upload/liuqin-uefi.7z" | tail -3
           rm -rf "$out"
+      - name: publish the encrypted package into the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The CI artifact is stored on *.blob.core.windows.net, which some networks cannot
+          # reach. The same encrypted 7z is committed with the contents API instead: it is the
+          # identical AES-256 archive, so no vendor bytes become plaintext in the repository.
+          python3 - "${RUNNER_TEMP}/upload/liuqin-uefi.7z" "${GITHUB_RUN_NUMBER}" <<'EOF'
+          import base64, json, os, sys, urllib.request
+          path, run = sys.argv[1], sys.argv[2]
+          data = base64.b64encode(open(path, "rb").read()).decode()
+          body = json.dumps({"message": f"ci: encrypted package of run {run}",
+                             "branch": "liuqin",
+                             "content": data}).encode()
+          url = (f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}"
+                 f"/contents/ci-out/liuqin-uefi-run{run}.7z")
+          req = urllib.request.Request(url, data=body, method="PUT", headers={
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+              "Content-Type": "application/json",
+              "User-Agent": "liuqin-ci"})
+          with urllib.request.urlopen(req) as r:
+              sha = json.loads(r.read())["commit"]["sha"]
+          print(f"published ci-out/liuqin-uefi-run{run}.7z at {sha[:12]}")
+          EOF
+
       - uses: actions/upload-artifact@v4
         with:
           name: liuqin-uefi-${{ inputs.binaries }}-${{ inputs.target }}
