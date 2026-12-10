@@ -1,4 +1,4 @@
-/** @file
+﻿/** @file
   Record the firmware's loaded-image list into a scratch partition, and if that is not
   possible, print the BlockIo inventory and halt so a photo shows why.
 
@@ -27,6 +27,7 @@
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
+#include <Library/UefiLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/DebugLib.h>
 #include <Protocol/BlockIo.h>
