@@ -57,6 +57,8 @@ STATIC UINTN                   mTriedCount;
 STATIC BOOLEAN                 mEverWrote;
 STATIC UINTN                   mTick;
 STATIC BOOLEAN                 mReported;
+STATIC BOOLEAN                 mConsoleSeen;
+STATIC UINTN                   mConsoleTick;
 
 STATIC
 BOOLEAN
@@ -321,17 +323,51 @@ Report (
 
 STATIC
 VOID
+DumpList (
+  VOID
+  )
+{
+  UINTN  i;
+
+  Print (L"\r\nSPY: halt, %d images, console tick %d, wrote=%d\r\n", (UINT32)mCount, (UINT32)mConsoleTick, mEverWrote);
+  for (i = 0; i < mCount; ++i) {
+    Print (L"%03d %012lx %06lx %a\r\n", (UINT32)i, mRecords[i].Base, mRecords[i].Size, mRecords[i].Name);
+  }
+
+  Print (L"SPY: end\r\n");
+}
+
+STATIC
+VOID
 EFIAPI
 OnTimer (
   IN EFI_EVENT  Event,
   IN VOID       *Context
   )
 {
+  UINTN  i;
+
   ++mTick;
   Capture ();
   Flush ();
 
-  if (!mReported && !mEverWrote && (mTick >= GIVE_UP_TICK)) {
+  if (!mConsoleSeen) {
+    for (i = 0; i < mCount; ++i) {
+      if (AsciiStrStr (mRecords[i].Name, "GraphicsConsole") != NULL) {
+        mConsoleSeen = TRUE;
+        mConsoleTick = mTick;
+        break;
+      }
+    }
+  }
+
+  if (mConsoleSeen && !mReported && (mTick >= mConsoleTick + 5)) {
+    mReported = TRUE;
+    DumpList ();
+    CpuDeadLoop ();
+  }
+
+  if (!mReported && !mEverWrote && !mConsoleSeen && (mTick >= GIVE_UP_TICK + 200)) {
     mReported = TRUE;
     Report ();
     CpuDeadLoop ();
@@ -366,6 +402,8 @@ LoadedImageSpyEntry (
   mEverWrote  = FALSE;
   mTick       = 0;
   mReported   = FALSE;
+  mConsoleSeen = FALSE;
+  mConsoleTick = 0;
   mTriedCount = 0;
 
   Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, OnTimer, NULL, &mTimer);
