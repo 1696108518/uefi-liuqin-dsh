@@ -98,6 +98,7 @@
   ConfigurationMapLib|liuqinPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
 
 [Components]
+  liuqinPkg/Drivers/LoadedImageSpy/LoadedImageSpy.inf
   UniXNUPkg/Application/UniXNU/UniXNU.inf
   UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
   DarwinBootPkg/Driver/DarwinBoot.inf
