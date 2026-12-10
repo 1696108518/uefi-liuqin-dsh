@@ -1,16 +1,16 @@
 /** @file
-  Print the firmware's loaded-image list, then halt, so a photo shows the load order.
+  Halt the firmware at the first driver loaded after the console group and print the
+  loaded-image list, so a photo names the module whose Start() is about to run.
 
-  WHY: on this unit the DXE phase dies with a synchronous external abort and the UEFI
-  console has no scrollback, so the "Loading driver at ..." lines that would name the
-  faulting module are pushed off screen by the exception dump. This driver keeps the
-  list on screen instead: it samples LoadedImageProtocol, waits until GraphicsConsole
-  has been loaded (the console is up, so every later driver is post-console), adds a
-  short delay, prints the whole list oldest-first and calls CpuDeadLoop().
+  WHY: on this unit the DXE phase dies with a synchronous external abort after
+  GraphicsConsole comes up, and the UEFI console has no scrollback, so the exception
+  dump always covers the "Loading driver at ..." evidence. A 50 ms timer never fires in
+  the dispatch window (the dispatcher runs at TPL_APPLICATION), so this driver uses the
+  protocol-install notification instead: LoadedImageProtocol is installed for a driver
+  before its entry point runs, so halting on the first install after the console group
+  freezes the machine exactly one driver before the crash.
 
-  It deliberately touches NOTHING else: no BlockIo, no writes, no protocol beyond
-  gEfiLoadedImageProtocolGuid. An earlier revision enumerated BlockIo handles and
-  faulted itself with a fixed data abort, which masked the real one.
+  Touches only gEfiLoadedImageProtocolGuid. No BlockIo, no writes, no timers.
 
   Diagnostic only: remove the INF from Include/APRIORI.inc, Include/DXE.inc and
   liuqin.dsc once the fault is located.
@@ -30,7 +30,6 @@
 #include <Protocol/DevicePath.h>
 
 #define MAX_RECORDS  192
-#define HOLD_TICKS   2
 
 typedef struct {
   EFI_PHYSICAL_ADDRESS  Base;
@@ -40,11 +39,9 @@ typedef struct {
 
 STATIC SPY_RECORD  *mRecords;
 STATIC UINTN        mCount;
-STATIC EFI_EVENT    mTimer;
-STATIC BOOLEAN      mConsoleSeen;
+STATIC UINTN        mConsoleAt;   // index of GraphicsConsole in the list, MAX_RECORDS if unseen
 STATIC BOOLEAN      mHalted;
-STATIC UINTN        mTick;
-STATIC UINTN        mConsoleTick;
+STATIC EFI_EVENT    mInstallEvent;
 
 STATIC
 VOID
@@ -121,6 +118,10 @@ Capture (
     mRecords[mCount].Base = (EFI_PHYSICAL_ADDRESS)(UINTN)Image->ImageBase;
     mRecords[mCount].Size = Image->ImageSize;
     NameFromPath (Image->FilePath, mRecords[mCount].Name, sizeof (mRecords[mCount].Name));
+    if ((mConsoleAt == MAX_RECORDS) && (AsciiStrStr (mRecords[mCount].Name, "GraphicsConsole") != NULL)) {
+      mConsoleAt = mCount;
+    }
+
     ++mCount;
   }
 
@@ -135,8 +136,7 @@ DumpList (
 {
   UINTN  i;
 
-  Print (L"\r\nSPY: halt at tick %d, %d images, console tick %d\r\n",
-         (UINT32)mTick, (UINT32)mCount, (UINT32)mConsoleTick);
+  Print (L"\r\nSPY: halt, %d images, console at %d\r\n", (UINT32)mCount, (UINT32)mConsoleAt);
   for (i = 0; i < mCount; ++i) {
     Print (L"%03d %012lx %06lx %a\r\n", (UINT32)i, mRecords[i].Base, mRecords[i].Size, mRecords[i].Name);
   }
@@ -147,27 +147,20 @@ DumpList (
 STATIC
 VOID
 EFIAPI
-OnTimer (
+OnInstall (
   IN EFI_EVENT  Event,
   IN VOID       *Context
   )
 {
-  UINTN  i;
-
-  ++mTick;
-  Capture ();
-
-  if (!mConsoleSeen) {
-    for (i = 0; i < mCount; ++i) {
-      if (AsciiStrStr (mRecords[i].Name, "GraphicsConsole") != NULL) {
-        mConsoleSeen = TRUE;
-        mConsoleTick = mTick;
-        break;
-      }
-    }
+  if (mHalted) {
+    return;
   }
 
-  if (mConsoleSeen && !mHalted && (mTick >= mConsoleTick + HOLD_TICKS)) {
+  Capture ();
+
+  // Console group is up and at least one more image has appeared since: that image's
+  // entry point has not run yet, so this is the module that would crash next.
+  if ((mConsoleAt != MAX_RECORDS) && (mCount > mConsoleAt + 1)) {
     mHalted = TRUE;
     DumpList ();
     CpuDeadLoop ();
@@ -182,19 +175,26 @@ LoadedImageSpyEntry (
   )
 {
   EFI_STATUS  Status;
+  VOID        *Registration;
 
-  mRecords = AllocateZeroPool (sizeof (SPY_RECORD) * MAX_RECORDS);
+  mRecords    = AllocateZeroPool (sizeof (SPY_RECORD) * MAX_RECORDS);
+  mConsoleAt  = MAX_RECORDS;
+  mHalted     = FALSE;
+  Registration = NULL;
   if (mRecords == NULL) {
     return EFI_SUCCESS;
   }
 
-  Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, OnTimer, NULL, &mTimer);
+  Status = gBS->CreateEvent (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnInstall, NULL, &mInstallEvent);
   if (EFI_ERROR (Status)) {
     return EFI_SUCCESS;
   }
 
-  gBS->SetTimer (mTimer, TimerPeriodic, 50 * 1000 * 10);
+  Status = gBS->RegisterProtocolNotify (&gEfiLoadedImageProtocolGuid, mInstallEvent, &Registration);
+  if (EFI_ERROR (Status)) {
+    return EFI_SUCCESS;
+  }
 
-  DEBUG ((DEBUG_ERROR, "SPY: armed\n"));
+  DEBUG ((DEBUG_ERROR, "SPY: armed (notify)\n"));
   return EFI_SUCCESS;
 }
