@@ -30,7 +30,6 @@
   UefiLib
 
 [Protocols]
-  gEfiBlockIoProtocolGuid
   gEfiLoadedImageProtocolGuid
 
 [Depex]
