@@ -1,0 +1,36 @@
+## @file
+#  Record the loaded-image list into a scratch partition (post-mortem aid).
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = LoadedImageSpy
+  FILE_GUID                      = 6C1F2A54-3B7E-4F0C-9C3A-2B1D8E5A7F10
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = LoadedImageSpyEntry
+
+[Sources]
+  LoadedImageSpy.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  PrintLib
+  DevicePathLib
+  DebugLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiLoadedImageProtocolGuid
+
+[Depex]
+  TRUE
