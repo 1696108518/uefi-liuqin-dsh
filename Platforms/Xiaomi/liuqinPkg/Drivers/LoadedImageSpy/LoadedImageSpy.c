@@ -1,4 +1,4 @@
-/** @file
+﻿/** @file
   Record the firmware's loaded-image list into a scratch partition.
 
   WHY: on this unit the DXE phase dies with a synchronous external abort, and the
@@ -122,7 +122,6 @@ Capture (
 
     mRecords[mCount].Base  = (EFI_PHYSICAL_ADDRESS)(UINTN)Image->ImageBase;
     mRecords[mCount].Size  = Image->ImageSize;
-    mRecords[mCount].Entry = (EFI_PHYSICAL_ADDRESS)(UINTN)Image->EntryPoint;
     NameFromPath (Image->FilePath, mRecords[mCount].Name, sizeof (mRecords[mCount].Name));
     ++mCount;
   }
@@ -207,11 +206,10 @@ Flush (
     AsciiSPrint (
       (CHAR8 *)mBuffer + Off,
       REC_BYTES,
-      "%03u base=%010lx size=%06lx entry=%010lx %a\n",
+      "%03u base=%010lx size=%06lx %a\n",
       (UINT32)i,
       mRecords[i].Base,
       mRecords[i].Size,
-      mRecords[i].Entry,
       mRecords[i].Name
       );
     Off += REC_BYTES;
