@@ -38,7 +38,7 @@
   # board.toml [firmware.defines]; a standalone build_uefi.py build takes this default.
   #
 !ifndef LIUQIN_INITRD_DISK_ENABLED
-  DEFINE LIUQIN_INITRD_DISK_ENABLED = 0
+  DEFINE LIUQIN_INITRD_DISK_ENABLED = 1
 !endif
 
   #
