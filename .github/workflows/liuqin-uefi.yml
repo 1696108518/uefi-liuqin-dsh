@@ -110,7 +110,35 @@ jobs:
           grep -n 'BINARIES_DEVICE  ' Platforms/Xiaomi/liuqinPkg/liuqin.dsc
       - name: build
         working-directory: uefi-liuqin
-        run: python3 build_uefi.py -d liuqin -r "${TARGET}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 build_uefi.py -d liuqin -r "${TARGET}" 2>&1 | tee "${RUNNER_TEMP}/build.log"
+      - name: publish the build log
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          log="${RUNNER_TEMP}/build.log"
+          [ -s "$log" ] || { echo "no build log"; exit 0; }
+          gzip -9 -c "$log" > "${RUNNER_TEMP}/build.log.gz"
+          python3 - "${RUNNER_TEMP}/build.log.gz" "${GITHUB_RUN_NUMBER}" <<'EOF'
+          import base64, json, os, sys, urllib.request
+          data = base64.b64encode(open(sys.argv[1], "rb").read()).decode()
+          body = json.dumps({"message": f"ci: build log of run {sys.argv[2]}", "branch": "liuqin",
+                             "content": data}).encode()
+          url = (f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}"
+                 f"/contents/ci-out/build-run{sys.argv[2]}.log.gz.b64")
+          req = urllib.request.Request(url, data=body, method="PUT", headers={
+              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+              "Accept": "application/vnd.github+json",
+              "Content-Type": "application/json",
+              "User-Agent": "liuqin-ci"})
+          with urllib.request.urlopen(req) as r:
+              print("log published", json.loads(r.read())["commit"]["sha"][:12])
+          EOF
       - name: collect
         run: |
           set -euo pipefail
