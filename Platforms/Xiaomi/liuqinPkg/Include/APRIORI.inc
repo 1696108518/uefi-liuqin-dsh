@@ -1,6 +1,8 @@
 APRIORI DXE {
   INF MdeModulePkg/Core/Dxe/DxeMain.inf
   INF MdeModulePkg/Universal/PCD/Dxe/Pcd.inf
+  # Post-mortem: record every loaded image into a scratch partition.
+  INF liuqinPkg/Drivers/LoadedImageSpy/LoadedImageSpy.inf
   INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
 
   INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/EnvDxe/EnvDxe.inf
