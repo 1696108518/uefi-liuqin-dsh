@@ -84,33 +84,25 @@ READ_LOCK_STATUS   = TRUE
   !include Include/RAW.inc
 
   # UniXNU application, firmware boot registrar and XNU loader.
-  # diag: last-candidates bisect
-  #INF UniXNUPkg/Application/UniXNU/UniXNU.inf
-  # diag: last-candidates bisect
-  #INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
-  # diag: last-candidates bisect
-  #INF DarwinBootPkg/Driver/DarwinBoot.inf
+  INF UniXNUPkg/Application/UniXNU/UniXNU.inf
+  INF UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+  INF DarwinBootPkg/Driver/DarwinBoot.inf
 !if $(LIUQIN_INITRD_DISK_ENABLED) == 1
   INF pongPkg/Drivers/PongBootMemoryDxe/PongBootMemoryDxe.inf
 !endif
 
   # RAM Manager
-  # diag: post-console culprit bisect
-  #INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
+  INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
 
   # SmBios
-  # diag: post-console culprit bisect
-  #INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
-  # diag: post-console culprit bisect
-  #INF SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf
+  INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+  INF SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf
 
   # ACPI
-  # diag: post-console culprit bisect
-  #INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
+  INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
 
   # IORT DT
-  # diag: last-candidates bisect
-  #INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
+  INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
 
   # Device Tree
 
