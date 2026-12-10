@@ -1,20 +1,23 @@
-﻿/** @file
-  Record the firmware's loaded-image list into a scratch partition.
+/** @file
+  Record the firmware's loaded-image list into a scratch partition, and if that is not
+  possible, print the BlockIo inventory and halt so a photo shows why.
 
-  WHY: on this unit the DXE phase dies with a synchronous external abort, and the
-  UEFI console has no scrollback, so the "Loading driver at ..." lines that would
-  name the faulting module are pushed off screen by the exception dump. This driver
-  keeps that list in a partition instead of on the console: every 100 ms it notes
-  newly loaded images (base / size / entry point / FV path) and rewrites the same
-  sectors, so after the crash the last written block holds the load order up to the
-  fault. Read it back from Android with:
+  WHY: on this unit the DXE phase dies with a synchronous external abort and the UEFI
+  console has no scrollback, so the "Loading driver at ..." lines are pushed off screen by
+  the exception dump. This driver keeps the load order in a partition instead:
 
       adb shell su -c 'dd if=/dev/block/by-name/xbl_sc_logs bs=4096 count=8 | strings'
 
-  The target is a logical partition (never a whole LUN), writable, matched by size:
-  572887040 = xbl_sc_logs, then 33554432 / 67108864 / 314572800 as fallbacks.
-  32 KiB at LBA 0 is all it touches. Diagnostic only: remove the INF from
-  Include/APRIORI.inc and liuqin.dsc once the fault is located.
+  Every 100 ms it notes newly loaded images (base / size / FV path) and rewrites the same
+  32 KiB. The target must be a writable logical partition (never a whole LUN), matched by
+  size: 572887040 = xbl_sc_logs, then 33554432 / 67108864 / 314572800. A target whose
+  WriteBlocks fails is blacklisted so the next candidate is tried.
+
+  If nothing could be written by 1.5 s, it prints the BlockIo inventory (size, block size,
+  read-only) and halts, which is the diagnostic for the case no size matched.
+
+  Diagnostic only: remove the INF from Include/APRIORI.inc, Include/DXE.inc and
+  liuqin.dsc once the fault is located.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -33,11 +36,12 @@
 #define MAX_RECORDS  192
 #define REC_BYTES    160
 #define LOG_BYTES    (MAX_RECORDS * REC_BYTES)
+#define MAX_TRIED    8
+#define GIVE_UP_TICK 15
 
 typedef struct {
   EFI_PHYSICAL_ADDRESS  Base;
   UINT64                Size;
-  EFI_PHYSICAL_ADDRESS  Entry;
   CHAR8                 Name[64];
 } SPY_RECORD;
 
@@ -47,6 +51,41 @@ STATIC UINTN                   mWritten;
 STATIC UINT8                  *mBuffer;
 STATIC EFI_EVENT               mTimer;
 STATIC EFI_BLOCK_IO_PROTOCOL  *mBlock;
+STATIC UINT64                  mTried[MAX_TRIED];
+STATIC UINTN                   mTriedCount;
+STATIC BOOLEAN                 mEverWrote;
+STATIC UINTN                   mTick;
+STATIC BOOLEAN                 mReported;
+
+STATIC
+BOOLEAN
+WasTried (
+  IN UINT64  Bytes
+  )
+{
+  UINTN  i;
+
+  for (i = 0; i < mTriedCount; ++i) {
+    if (mTried[i] == Bytes) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+STATIC
+UINT64
+MediaBytes (
+  IN EFI_BLOCK_IO_MEDIA  *Media
+  )
+{
+  if ((Media == NULL) || (Media->LastBlock == 0xFFFFFFFFFFFFFFFFULL)) {
+    return 0;
+  }
+
+  return (Media->LastBlock + 1) * Media->BlockSize;
+}
 
 STATIC
 VOID
@@ -120,8 +159,8 @@ Capture (
       continue;
     }
 
-    mRecords[mCount].Base  = (EFI_PHYSICAL_ADDRESS)(UINTN)Image->ImageBase;
-    mRecords[mCount].Size  = Image->ImageSize;
+    mRecords[mCount].Base = (EFI_PHYSICAL_ADDRESS)(UINTN)Image->ImageBase;
+    mRecords[mCount].Size = Image->ImageSize;
     NameFromPath (Image->FilePath, mRecords[mCount].Name, sizeof (mRecords[mCount].Name));
     ++mCount;
   }
@@ -148,6 +187,10 @@ FindScratch (
   }
 
   for (p = 0; p < sizeof (Prefer) / sizeof (Prefer[0]); ++p) {
+    if (WasTried (Prefer[p])) {
+      continue;
+    }
+
     for (i = 0; i < Count; ++i) {
       EFI_BLOCK_IO_PROTOCOL  *Blk;
 
@@ -157,19 +200,16 @@ FindScratch (
       }
 
       if ((Blk == NULL) || (Blk->Media == NULL) || !Blk->Media->MediaPresent ||
-          !Blk->Media->LogicalPartition || Blk->Media->ReadOnly ||
-          (Blk->Media->LastBlock == 0xFFFFFFFFFFFFFFFFULL))
+          !Blk->Media->LogicalPartition || Blk->Media->ReadOnly)
       {
         continue;
       }
 
-      if ((Blk->Media->LastBlock + 1) * Blk->Media->BlockSize != Prefer[p]) {
+      if (MediaBytes (Blk->Media) != Prefer[p]) {
         continue;
       }
 
       FreePool (Handles);
-      DEBUG ((DEBUG_ERROR, "SPY: target %lu bytes, block size %u\n",
-              (UINT64)(Blk->Media->LastBlock + 1) * Blk->Media->BlockSize, Blk->Media->BlockSize));
       return Blk;
     }
   }
@@ -218,12 +258,64 @@ Flush (
   Bytes = LOG_BYTES - (LOG_BYTES % mBlock->Media->BlockSize);
   Status = mBlock->WriteBlocks (mBlock, mBlock->Media->MediaId, 0, Bytes, mBuffer);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "SPY: write %r\n", Status));
+    if (mTriedCount < MAX_TRIED) {
+      mTried[mTriedCount++] = MediaBytes (mBlock->Media);
+    }
+
     mBlock = NULL;
     return;
   }
 
-  mWritten = mCount;
+  mEverWrote = TRUE;
+  mWritten   = mCount;
+}
+
+STATIC
+VOID
+Report (
+  VOID
+  )
+{
+  EFI_HANDLE  *Handles;
+  UINTN        Count;
+  UINTN        i;
+  UINTN        shown;
+
+  Handles = NULL;
+  Count   = 0;
+  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles))) {
+    Print (L"SPY: no BlockIo handles at all\r\n");
+    return;
+  }
+
+  Print (L"SPY: wrote=%d records=%d handles=%d\r\n", mEverWrote, (UINT32)mCount, (UINT32)Count);
+  Print (L"SPY: size bs ro lp : ");
+  shown = 0;
+  for (i = 0; (i < Count) && (shown < 12); ++i) {
+    EFI_BLOCK_IO_PROTOCOL  *Blk;
+    UINT64                  Bytes;
+
+    Blk = NULL;
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[i], &gEfiBlockIoProtocolGuid, (VOID **)&Blk))) {
+      continue;
+    }
+
+    if ((Blk == NULL) || (Blk->Media == NULL)) {
+      continue;
+    }
+
+    Bytes = MediaBytes (Blk->Media);
+    if (Bytes == 0) {
+      continue;
+    }
+
+    Print (L"%lx/%x/%d/%d ", Bytes, Blk->Media->BlockSize,
+           Blk->Media->ReadOnly, Blk->Media->LogicalPartition);
+    ++shown;
+  }
+
+  Print (L"\r\n");
+  FreePool (Handles);
 }
 
 STATIC
@@ -234,8 +326,15 @@ OnTimer (
   IN VOID       *Context
   )
 {
+  ++mTick;
   Capture ();
   Flush ();
+
+  if (!mReported && !mEverWrote && (mTick >= GIVE_UP_TICK)) {
+    mReported = TRUE;
+    Report ();
+    CpuDeadLoop ();
+  }
 }
 
 EFI_STATUS
@@ -261,8 +360,12 @@ LoadedImageSpyEntry (
   }
 
   ZeroMem (mBuffer, LOG_BYTES);
-  mCount   = 0;
-  mWritten = 0;
+  mCount      = 0;
+  mWritten    = 0;
+  mEverWrote  = FALSE;
+  mTick       = 0;
+  mReported   = FALSE;
+  mTriedCount = 0;
 
   Status = gBS->CreateEvent (EVT_TIMER, TPL_CALLBACK, OnTimer, NULL, &mTimer);
   if (EFI_ERROR (Status)) {
