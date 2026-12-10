@@ -92,14 +92,18 @@ READ_LOCK_STATUS   = TRUE
 !endif
 
   # RAM Manager
-  INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
+  # diag: post-console culprit bisect
+  #INF SiliciumPkg/Drivers/RamManagerDxe/RamManagerDxe.inf
 
   # SmBios
-  INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
-  INF SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf
+  # diag: post-console culprit bisect
+  #INF MdeModulePkg/Universal/SmbiosDxe/SmbiosDxe.inf
+  # diag: post-console culprit bisect
+  #INF SiliciumPkg/Drivers/SmBiosTableDxe/SmBiosTableDxe.inf
 
   # ACPI
-  INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
+  # diag: post-console culprit bisect
+  #INF MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf
 
   # IORT DT
   INF QcomPkg/Drivers/IortDtDxe/IortDtDxe.inf
