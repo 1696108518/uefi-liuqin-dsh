@@ -66,7 +66,8 @@
   INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/CPRDxe/CPRDxe.inf
 !endif
   INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/GpiDxe/GpiDxe.inf
-  INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/SPIDxe/SPIDxe.inf
+  # diag: external-abort bisect, SPIDxe starts after the console group
+  #INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/SPIDxe/SPIDxe.inf
   INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/SdccDxe/SdccDxe.inf
   INF Binaries/$(BINARIES_DEVICE)/QcomPkg/Drivers/FeatureEnablerDxe/FeatureEnablerDxe.inf
 
